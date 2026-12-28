@@ -1,0 +1,111 @@
+
+name: Extract project ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract project files into root
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ARCHIVE="HMOODExternal.zip"
+
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "ERROR: $ARCHIVE not found"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/unpacked"
+
+          python3 - <<'PY'
+          import os
+          import zipfile
+          import shutil
+
+          archive = "HMOODExternal.zip"
+          target = os.path.join(os.environ["RUNNER_TEMP"], "unpacked")
+
+          with zipfile.ZipFile(archive) as z:
+              z.extractall(target)
+
+          project = None
+
+          for root, dirs, files in os.walk(target):
+              if "Makefile" in files and os.path.isfile(
+                  os.path.join(root, "Sources", "main.m")
+              ):
+                  project = root
+                  break
+
+          if project is None:
+              raise SystemExit("Project root not found!")
+
+          print("Project root:", project)
+
+          for name in os.listdir(project):
+              if name in (".github", ".git"):
+                  continue
+
+              src = os.path.join(project, name)
+              dst = os.path.join(os.getcwd(), name)
+
+              if os.path.isdir(src):
+                  if os.path.exists(dst):
+                      if os.path.isdir(dst):
+                          shutil.rmtree(dst)
+                      else:
+                          os.remove(dst)
+
+                  shutil.copytree(src, dst)
+
+              else:
+                  shutil.copy2(src, dst)
+
+          print("Extraction completed into repository root!")
+          PY
+
+          rm -f "$ARCHIVE"
+
+      - name: Verify extracted structure
+        run: |
+          echo "Repository root:"
+          ls -la
+
+          echo "Sources:"
+          ls -la Sources
+
+          test -f Makefile
+          test -f Sources/main.m
+
+      - name: Commit extracted files
+        shell: bash
+        run: |
+          set -e
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          # Never commit changes to GitHub Actions workflows.
+          git reset -- .github/workflows/ || true
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Extract project files into repository root"
+          git push
