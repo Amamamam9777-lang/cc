@@ -1,0 +1,46 @@
+name: Build HOST38.dylib
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode SDK
+        run: |
+          xcode-select -p
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build HOST38.dylib
+        run: |
+          chmod +x build.sh pack_deb.sh
+          ./build.sh
+
+      - name: Sign with ldid
+        continue-on-error: true
+        run: |
+          brew install ldid || true
+          if command -v ldid >/dev/null 2>&1; then ldid -S build/HOST38.dylib && echo "signed"; fi
+
+      - name: Pack .deb (optional)
+        continue-on-error: true
+        run: |
+          ./pack_deb.sh build/HOST38.dylib HOST38_1.0.0_iphoneos-arm64.deb
+
+      - name: Upload dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: HOST38-dylib
+          path: build/HOST38.dylib
+
+      - name: Upload deb
+        if: hashFiles('HOST38_1.0.0_iphoneos-arm64.deb') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: HOST38-deb
+          path: HOST38_1.0.0_iphoneos-arm64.deb
